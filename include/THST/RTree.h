@@ -393,7 +393,11 @@ namespace spatial {
 				size_t &foundCount, OutIter out_it) const;
 
 			template <typename Predicate, typename OutIter>
-			void rayQueryRec(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayDirection[Dimension], const Predicate& predicate,
+			void rayQueryRec(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const Predicate& predicate,
+				size_t& foundCount, OutIter out_it) const;
+
+			template <typename Predicate, typename OutIter>
+			void rayQueryRecParallel(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const bool rayParallel[Dimension], const Predicate& predicate,
 				size_t& foundCount, OutIter out_it) const;
 
 			template <typename OutIter>
@@ -645,8 +649,28 @@ namespace spatial {
 	template <typename OutIter, typename Predicate>
 	size_t TREE_QUAL::rayQuery(const RealType rayOrigin[Dimension], const RealType rayDirection[Dimension], OutIter out_it, const Predicate& predicate) const
 	{
+		RealType rayInvDirection[Dimension];
+		bool rayParallel[Dimension];
+		bool hasParallel = false;
+		for (int index = 0; index < Dimension; ++index) {
+			if (rayDirection[index] == (RealType)0) {
+				rayParallel[index] = true;
+				rayInvDirection[index] = (RealType)0;
+				hasParallel = true;
+			}
+			else {
+				rayParallel[index] = false;
+				rayInvDirection[index] = (RealType)1.0f / rayDirection[index];
+			}
+		}
+
 		size_t foundCount = 0;
-		rayQueryRec(m_root, rayOrigin, rayDirection, predicate, foundCount, out_it);
+		if (!hasParallel) {
+			rayQueryRec(m_root, rayOrigin, rayInvDirection, predicate, foundCount, out_it);
+		}
+		else {
+			rayQueryRecParallel(m_root, rayOrigin, rayInvDirection, rayParallel, predicate, foundCount, out_it);
+		}
 		return foundCount;
 	}
 
@@ -1405,14 +1429,14 @@ namespace spatial {
 
 	TREE_TEMPLATE
 		template <typename Predicate, typename OutIter>
-	void TREE_QUAL::rayQueryRec(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayDirection[Dimension], const Predicate& predicate,
+	void TREE_QUAL::rayQueryRec(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const Predicate& predicate,
 		size_t& foundCount, OutIter it) const {
 		assert(node);
 		assert(node->level >= 0);
 
 		if (node->isLeaf()) {
 			for (count_type index = 0; index < node->count; ++index) {
-				if (predicate(node->values[index]) && node->bboxes[index].template intersectsRay<RealType>(rayOrigin, rayDirection)) {
+				if (predicate(node->values[index]) && node->bboxes[index].template intersectsRayInv<RealType>(rayOrigin, rayInvDirection)) {
 					*it = node->values[index];
 					++it;
 					++foundCount;
@@ -1423,8 +1447,35 @@ namespace spatial {
 			for (count_type index = 0; index < node->count; ++index) {
 				const bbox_type& nodeBBox = node->bboxes[index];
 
-				if (nodeBBox.template intersectsRay<RealType>(rayOrigin, rayDirection)) {
-					rayQueryRec(node->children[index], rayOrigin, rayDirection, predicate, foundCount, it);
+				if (nodeBBox.template intersectsRayInv<RealType>(rayOrigin, rayInvDirection)) {
+					rayQueryRec(node->children[index], rayOrigin, rayInvDirection, predicate, foundCount, it);
+				}
+			}
+		}
+	}
+
+	TREE_TEMPLATE
+		template <typename Predicate, typename OutIter>
+	void TREE_QUAL::rayQueryRecParallel(node_ptr_type node, const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const bool rayParallel[Dimension], const Predicate& predicate,
+		size_t& foundCount, OutIter it) const {
+		assert(node);
+		assert(node->level >= 0);
+
+		if (node->isLeaf()) {
+			for (count_type index = 0; index < node->count; ++index) {
+				if (predicate(node->values[index]) && node->bboxes[index].template intersectsRayInv<RealType>(rayOrigin, rayInvDirection, rayParallel)) {
+					*it = node->values[index];
+					++it;
+					++foundCount;
+				}
+			}
+		}
+		else {
+			for (count_type index = 0; index < node->count; ++index) {
+				const bbox_type& nodeBBox = node->bboxes[index];
+
+				if (nodeBBox.template intersectsRayInv<RealType>(rayOrigin, rayInvDirection, rayParallel)) {
+					rayQueryRecParallel(node->children[index], rayOrigin, rayInvDirection, rayParallel, predicate, foundCount, it);
 				}
 			}
 		}

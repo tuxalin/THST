@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <ostream>
 #include <stdint.h>
 
@@ -51,6 +52,12 @@ namespace spatial {
 
 		template <typename RealType>
 		bool intersectsRay(const RealType rayOrigin[Dimension], const RealType rayDirection[Dimension]) const;
+
+		template <typename RealType>
+		bool intersectsRayInv(const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension]) const;
+
+		template <typename RealType>
+		bool intersectsRayInv(const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const bool rayParallel[Dimension]) const;
 
 		float distance(const T point[Dimension]) const;
 		T distanceSquare(const T point[Dimension]) const;
@@ -213,6 +220,46 @@ namespace spatial {
 				tMax = deltaMax;
 		}
 		return true;
+	}
+
+	BBOX_TEMPLATE
+		template <typename RealType>
+		bool BBOX_QUAL::intersectsRayInv(const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension]) const {
+		RealType tMin = -std::numeric_limits<RealType>::max();
+		RealType tMax = std::numeric_limits<RealType>::max();
+		for (int index = 0; index < Dimension; ++index) {
+			const RealType invDir = rayInvDirection[index];
+			const RealType d0 = (min[index] - rayOrigin[index]) * invDir;
+			const RealType d1 = (max[index] - rayOrigin[index]) * invDir;
+			const RealType deltaMin = d0 < d1 ? d0 : d1;
+			const RealType deltaMax = d0 < d1 ? d1 : d0;
+			tMin = deltaMin > tMin ? deltaMin : tMin;
+			tMax = deltaMax < tMax ? deltaMax : tMax;
+		}
+		return tMin <= tMax;
+	}
+
+	BBOX_TEMPLATE
+		template <typename RealType>
+		bool BBOX_QUAL::intersectsRayInv(const RealType rayOrigin[Dimension], const RealType rayInvDirection[Dimension], const bool rayParallel[Dimension]) const {
+		RealType tMin = -std::numeric_limits<RealType>::max();
+		RealType tMax = std::numeric_limits<RealType>::max();
+		for (int index = 0; index < Dimension; ++index) {
+			if (rayParallel[index]) {
+				if (rayOrigin[index] < min[index] || rayOrigin[index] > max[index])
+					return false;
+				continue;
+			}
+
+			const RealType invDir = rayInvDirection[index];
+			const RealType d0 = (min[index] - rayOrigin[index]) * invDir;
+			const RealType d1 = (max[index] - rayOrigin[index]) * invDir;
+			const RealType deltaMin = d0 < d1 ? d0 : d1;
+			const RealType deltaMax = d0 < d1 ? d1 : d0;
+			tMin = deltaMin > tMin ? deltaMin : tMin;
+			tMax = deltaMax < tMax ? deltaMax : tMax;
+		}
+		return tMin <= tMax;
 	}
 
 	BBOX_TEMPLATE
